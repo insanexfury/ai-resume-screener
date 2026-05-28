@@ -1,0 +1,10 @@
+pandas
+numpy
+spacy
+pdfplumber
+python-docx
+scikit-learn
+sentence-transformers
+pyodbc
+fastapi
+uvicorn
