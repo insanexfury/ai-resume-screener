@@ -7,7 +7,6 @@ from parser.preprocess import preprocess_text
 from features.tfidf_features import tfidf_features
 from features.tfidf_features import feats_reduce
 from features.similarity import compute_similarity
-from ai.gemini_rating import gemini_resume_analysis
 from database.connection import connect_db
 from dotenv import load_dotenv
 import os
@@ -91,3 +90,26 @@ print("Database Connected Successfully")
 
 candidates = fetch_candidates()
 print(candidates)
+
+from database.fetch import fetch_candidate
+from ai.prompts import build_recruiter_prompt
+from ai.llm_service import analyze_candidate
+from ai.response_parser import parse_ai_response
+
+candidate = fetch_candidate(1)
+
+jd = """
+Python Developer with FastAPI, SQL,
+Machine Learning and REST API experience.
+"""
+
+prompt = build_recruiter_prompt(
+    candidate,
+    jd
+)
+
+response = analyze_candidate(prompt)
+
+parsed = parse_ai_response(response)
+
+print(parsed)

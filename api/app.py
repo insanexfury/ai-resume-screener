@@ -1,4 +1,10 @@
+import email
+from pydantic import BaseModel
+class AnalysisRequest(BaseModel):
+    jd: str
+
 from fastapi import FastAPI, UploadFile, File, Form
+from database.fetch import fetch_candidates
 from parser.extracter import pdf_extracter
 from parser.entities import (
         get_email,
@@ -31,11 +37,17 @@ async def upload_resume(
     jd: str = Form(...),
     files: list[UploadFile] = File(...)
 
-):
+):  
         results = []
         all_texts = []
         all_data = []
+        processed_files = set()
         for file in files:
+            # Skip duplicate filenames in the same upload batch
+            if file.filename in processed_files:
+                print(f"Skipping duplicate file: {file.filename}")
+                continue
+            processed_files.add(file.filename)
             os.makedirs("temp", exist_ok=True)
             save_path = os.path.abspath(f"temp/{file.filename}")
             with open(save_path, "wb") as buffer:
@@ -45,7 +57,7 @@ async def upload_resume(
             text = normalize_text(text)
             # Extract entities
             name = get_name(text)
-            email = get_email(text)
+            email = get_email(text) 
             phone = get_phone(text)
             skills = get_skills(text)
             jd_skills = get_jdskills(jd)
@@ -86,22 +98,25 @@ async def upload_resume(
             soft_score = soft_skill_score(all_texts[i])
             if jd_type == "technical":
 
-                final_score = (
-                        0.15 * tfidf_res['Similarity Score'][i]
-                        + 0.45 * embedding_res['Embedding Score'][i]
-                        + 0.30 * (skill_match_percentage / 100)
-                        + 0.10 * exp_score
+                raw_score = (
+                        0.10 * tfidf_res['Similarity Score'][i]
+                        + 0.40 * embedding_res['Embedding Score'][i]
+                        + 0.40 * (skill_match_percentage / 100)
+                        + 0.10 * exp_score  
                     )
+                final_score = round(raw_score*100, 2)
 
             else:
 
-                final_score = (
+                raw_score = (
                         0.20 * tfidf_res['Similarity Score'][i]
                         + 0.50* embedding_res['Embedding Score'][i]
                         + 0.10 * (skill_match_percentage / 100)
                         + 0.20 * exp_score
                     )
-            insert_candidate(
+                final_score = round(raw_score*100, 2)
+                
+            candidate_id = insert_candidate(
             name=str(all_data[i]["name"]),
             email=str(all_data[i]["email"]),
             phone=str(all_data[i]["phone"]),
@@ -112,12 +127,13 @@ async def upload_resume(
                  ),
             resume_path=str(all_data[i]["resume_path"]),
             resume_text=str(all_texts[i]),
-            final_score=float(final_score*10),
+            final_score=float(final_score),
             job_type=jd_type
             )
         
             # Store result
             results.append({
+                "candidate_id": candidate_id,
                 "name": all_data[i]["name"],
                 "email": all_data[i]["email"],
                 "phone": all_data[i]["phone"],
@@ -139,7 +155,7 @@ async def upload_resume(
                 "experience_score": round(exp_score * 100,1),
                 "jd_type": jd_type,
                 "final_score": round(
-                    float(final_score*100)     ,
+                    float(final_score)     ,
                     3
                 ),
                 "resume_path": str(all_data[i]["resume_path"])
@@ -155,3 +171,24 @@ from database.fetch import fetch_candidates
 @app.get("/candidates")
 def get_candidates():
     return fetch_candidates()
+
+from database.fetch import fetch_candidate
+from ai.prompts import build_recruiter_prompt
+from ai.llm_service import analyze_candidate
+from ai.response_parser import parse_ai_response
+
+@app.post("/analyze_candidate/{candidate_id}")
+def analyze_candidate_api(candidate_id: int,request: AnalysisRequest):
+    candidate = fetch_candidate(candidate_id)
+    if candidate is None:
+        return {
+            "error": "Candidate not found"
+        }
+    jd = request.jd
+    prompt = build_recruiter_prompt(
+        candidate,
+        jd
+    )
+    response = analyze_candidate(prompt)
+    result = parse_ai_response(response)
+    return result

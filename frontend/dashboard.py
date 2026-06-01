@@ -17,6 +17,11 @@ min_score = st.sidebar.slider("Minimum Score Threshold", 0.0, 10.0, 0.0, 0.1)
 skill_filter = st.sidebar.text_input("Filter by Skill (comma separated):")
 candidate_name_filter = st.sidebar.text_input("Search by Candidate Name:")
 
+unique_files = {}
+for file in uploaded_files:
+    unique_files[file.name] = file
+
+uploaded_files = list(unique_files.values())
 #Process button
 if st.sidebar.button("Process Resumes"):
     if not jd_input:
@@ -33,6 +38,7 @@ if st.sidebar.button("Process Resumes"):
                 )
                 if response.status_code == 200:
                     st.session_state["results"] = response.json()
+                    st.session_state["jd"] = jd_input 
                     st.success("Resumes processed successfully!")
                 else:
                     st.error(f"Error processing resumes: {response.text}")
@@ -120,6 +126,58 @@ if "results" in st.session_state:
                     st.warning("No skills matched with the job description.")
                 st.write("**All Skills:**")
                 st.info(candidate["skills"])
+                
+                #ai integration
+                st.write("**AI Analysis:**")
+                analysis_key = f"analysis_{candidate['candidate_id']}"
+                if st.button(
+                    "Generate AI Analysis",
+                    key=f"ai_{candidate['candidate_id']}"
+                ):
+
+                    with st.spinner("Analyzing candidate..."):
+
+                        response = requests.post(
+                            f"http://localhost:8000/analyze_candidate/{candidate['candidate_id']}",
+                            json={
+                                "jd": st.session_state["jd"]
+                            }
+                        )
+                        st.session_state[analysis_key] = response.json()
+                if analysis_key in st.session_state:
+                    analysis = st.session_state[analysis_key]
+                    st.subheader("AI Candidate Summary")
+                    st.write(
+                        analysis.get(
+                            "candidate_summary",
+                            "No summary available"
+                        )
+                    )
+                    st.subheader("Strengths")
+                    for strength in analysis.get(
+                        "strengths",
+                        []
+                    ):
+                        st.success(strength)
+                    st.subheader("Weaknesses")
+                    for weakness in analysis.get(
+                        "weaknesses",
+                        []
+                    ):
+                        st.warning(weakness)
+                    st.subheader("Match Explanation")
+                    st.write(
+                        analysis.get(
+                            "match_explanation",
+                            "No explanation available"
+                        )
+                    )
+                    st.subheader("Recommendation")
+                    recommendation = analysis.get(
+                        "recommendation",
+                        "No recommendation"
+                    )
+                    st.info(recommendation)
                 st.divider()
                 
                 #Resume Path
